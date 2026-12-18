@@ -10,6 +10,8 @@ This is a port of the original Half-Life (1998) campaign to the Nintendo GameCub
 
 It's built on [Xash3D FWGS](https://github.com/FWGS/xash3d-fwgs), the open-source GoldSrc-compatible engine, and [hlsdk-portable](https://github.com/FWGS/hlsdk-portable), the open version of Valve's game code. Everything is compiled into one `boot.dol` with devkitPPC and libogc. The engine renders the game in software on the GameCube's CPU and hands the finished frame to the GPU to display.
 
+This port was developed with heavy assistance from AI coding tools (for porting glue, memory optimization passes, and debugging), with all code reviewed, tested, and tuned by hand in Dolphin and on hardware.
+
 **No game files are included.** You need your own copy of Half-Life; the Steam version works. This repo and the release zip contain only code and tools. You provide the `valve` folder.
 
 ---
@@ -199,6 +201,7 @@ The GameCube has 24 MB of main RAM plus 16 MB of slower ARAM. The PC version of 
 - **devkitPro / libogc**, for the toolchain and libraries that make GameCube homebrew possible.
 - **The Dolphin team.** Most of this was debugged in Dolphin, and its accuracy made that possible.
 - The authors of mpg123, bzip2 and miniz, which are bundled.
+- **AI assistance** was used throughout development to help write the GameCube platform layer, work through the 24 MB memory constraints, and debug issues. (Opus 5.5)
 
 ## License
 
