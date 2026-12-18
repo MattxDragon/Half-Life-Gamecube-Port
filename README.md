@@ -1,5 +1,9 @@
 # Half-Life for the Nintendo GameCube
 
+<p align="center">
+  <img src="docs/cover.png" alt="Half-Life GameCube Cover Art" width="280">
+</p>
+
 This is a port of the original Half-Life (1998) campaign to the Nintendo GameCube. It runs on a real console and in Dolphin.
 
 It's built on [Xash3D FWGS](https://github.com/FWGS/xash3d-fwgs), the open-source GoldSrc-compatible engine, and [hlsdk-portable](https://github.com/FWGS/hlsdk-portable), the open version of Valve's game code. Everything is compiled into one `boot.dol` with devkitPPC and libogc. The engine renders the game in software on the GameCube's CPU and hands the finished frame to the GPU to display.
