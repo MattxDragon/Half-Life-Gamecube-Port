@@ -122,18 +122,6 @@ The C-stick has a small dead zone and a curve, so slow movements are precise and
 
 ---
 
-## How it fits in 24 MB
-
-The GameCube has 24 MB of main RAM plus 16 MB of slower ARAM. The PC version of Half-Life wanted 32 MB back in 1998 and uses a lot more today. Getting it to fit took most of the work. Here are the highlights; the gory details are in [`docs/DEVLOG.md`](docs/DEVLOG.md).
-
-- **Textures are stored as 8-bit indices into shared palettes**, the same format the WAD files use. That's half the size of 16-bit texels. World textures are full resolution. Weapon and character skins get a per-map memory budget, so the gun in your hand stays sharp.
-- **ARAM does the heavy lifting.** It holds a 9 MB read cache for the disc and all the sound samples. Main RAM only keeps what has to be there.
-- **The software renderer's surface cache is sized per map** from whatever memory is left after loading. On roomy maps you get a bigger cache, and the frame rate is noticeably smoother when you turn around quickly.
-- **Every level change restarts the engine fresh.** It carries the save state across, then boots clean with the next map. That sounds drastic, but it stops memory fragmentation from building up over a long play session. Before this, after enough level changes the heap got so chopped up that a big model or texture couldn't find a home, and the game would crash with an out-of-memory error.
-- **Disc reads are laid out in load order and compressed per file.** That matters a lot on a drive that does about 2 MB/s and hates seeking.
-
----
-
 ## Building from source
 
 You only need this if you want to change the code. The release zip has a ready-made `boot.dol`.
