@@ -1,0 +1,10 @@
+valve/
+*.dol
+*.elf
+*.iso
+*.zip
+
+dolphin/
+build_gc/
+__pycache__/
+SD_Card/

@@ -1,0 +1,487 @@
+# Standalone Nintendo GameCube Makefile for Half-Life (xash3d-fwgs + hlsdk-portable)
+# Targets devkitPPC + libogc into isolated build_gc/ outputs.
+
+DEVKITPRO ?= C:/devkitPro
+DEVKITPPC := $(DEVKITPRO)/devkitPPC
+LIBOGC    := $(DEVKITPRO)/libogc
+
+CC      := $(DEVKITPPC)/bin/powerpc-eabi-gcc
+CXX     := $(DEVKITPPC)/bin/powerpc-eabi-g++
+LD      := $(DEVKITPPC)/bin/powerpc-eabi-ld
+AR      := $(DEVKITPPC)/bin/powerpc-eabi-ar
+OBJCOPY := $(DEVKITPPC)/bin/powerpc-eabi-objcopy
+NM      := $(DEVKITPPC)/bin/powerpc-eabi-nm
+SIZE    := $(DEVKITPPC)/bin/powerpc-eabi-size
+ELF2DOL := $(DEVKITPRO)/tools/bin/elf2dol
+PYTHON  ?= python
+
+XASH  := xash3d-fwgs
+HLSDK := hlsdk-portable
+BUILD := build_gc
+GENINC := $(BUILD)/gen_inc
+
+TARGET_ELF := $(BUILD)/xash_gc.elf
+TARGET_DOL := $(BUILD)/boot.dol
+
+MACHDEP := -DGEKKO -mogc -mcpu=750 -meabi -mhard-float
+COMMON_OPTS := $(MACHDEP) -O2 -ffast-math -fno-strict-aliasing -fno-unwind-tables -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections
+
+XASH_DEFINES := \
+	-DXASH_GAMECUBE=1 \
+	-DXASH_BIG_ENDIAN=1 \
+	-DXASH_LIB=3 \
+	-DXASH_INTERNAL_GAMELIBS=1 \
+	-DXASH_STATIC_LIBS=1 \
+	-DXASH_ALLOW_SAVERESTORE_OFFSETS=1 \
+	-DXASH_ENABLE_MAIN=1 \
+	-DXASH_LOW_MEMORY=1 \
+	-DXASH_GAMEDIR=\"valve\" \
+	-DXASH_NO_NETWORK=1 \
+	-DXASH_NO_VOICE=1 \
+	-DXASH_NO_OGG=1 \
+	-DXASH_NO_TOUCH=1 \
+	-DXASH_MINIZ=1 \
+	-DMINIZ_NO_ARCHIVE_APIS=1 \
+	-DXASH_REF_SOFT_ENABLED=1 \
+	-DXASH_REF_GL_ENABLED=0 \
+	-D_GNU_SOURCE=1 \
+	-DALLOCA_H="<alloca.h>" \
+	-DHAVE_TGMATH_H=1 \
+	-DHAVE_STRNCASECMP=1 \
+	-DHAVE_STRCASECMP=1 \
+	-DHAVE_STRCASESTR=1 \
+	-DHAVE_STRCHRNUL=1 \
+	-DHAVE_STRLCPY=1 \
+	-DHAVE_STRLCAT=1 \
+	-DHAVE_STRNLEN=1 \
+	-DHAVE_DIRENT_D_TYPE=1 \
+	-DXASH_BUILD_COMMIT=\"gamecube\" \
+	-DXASH_BUILD_BRANCH=\"gamecube\" \
+	-DXASH_BUILD_COMMIT_DATE=\"2026-12-06\"
+
+BASE_INC := -I$(LIBOGC)/include
+CFLAGS   := $(COMMON_OPTS) -std=gnu11 $(XASH_DEFINES) $(BASE_INC) -Wall -Wno-unused-function
+CXXFLAGS := $(COMMON_OPTS) -std=gnu++14 -fno-exceptions -fno-rtti $(XASH_DEFINES) $(BASE_INC) -Wno-write-strings -Wno-narrowing
+
+# ---------------------------------------------------------------------------
+# Generated configuration & static export files
+# ---------------------------------------------------------------------------
+BZ_VERSION_H := $(GENINC)/bzip2/bz_version.h
+MPG123_CFG_H := $(GENINC)/mpg123/config.h
+GEN_TABLES_H := $(BUILD)/generated_library_tables.h
+SERVER_EXP_INC := $(BUILD)/server_exports.inc
+
+EXP_FS_C     := $(BUILD)/exports_filesystem_stdio.c
+EXP_REF_C    := $(BUILD)/exports_ref_soft.c
+EXP_MENU_C   := $(BUILD)/exports_menu.c
+EXP_CLIENT_C := $(BUILD)/exports_client.c
+EXP_SERVER_C := $(BUILD)/exports_server.c
+
+GEN_EXPORTS_FILES := $(GEN_TABLES_H) $(SERVER_EXP_INC) $(EXP_FS_C) $(EXP_REF_C) $(EXP_MENU_C) $(EXP_CLIENT_C) $(EXP_SERVER_C)
+
+# ---------------------------------------------------------------------------
+# Engine + core static support sources (public, miniz, bzip2, mpg123, MultiEmulator, library_suffix)
+# ---------------------------------------------------------------------------
+PUBLIC_SRCS := $(filter-out $(XASH)/public/tests/%,$(wildcard $(XASH)/public/*.c))
+LIBSUFFIX_SRCS := $(XASH)/3rdparty/library_suffix/src/library_suffix.c
+
+MINIZ_SRCS := $(XASH)/3rdparty/miniz/miniz.c
+
+BZIP2_SRCS := \
+	$(XASH)/3rdparty/bzip2/bzip2/blocksort.c \
+	$(XASH)/3rdparty/bzip2/bzip2/huffman.c \
+	$(XASH)/3rdparty/bzip2/bzip2/crctable.c \
+	$(XASH)/3rdparty/bzip2/bzip2/randtable.c \
+	$(XASH)/3rdparty/bzip2/bzip2/compress.c \
+	$(XASH)/3rdparty/bzip2/bzip2/decompress.c \
+	$(XASH)/3rdparty/bzip2/bzip2/bzlib.c
+
+MPG123_SRCS := \
+	$(XASH)/3rdparty/mpg123/mpg123/src/compat/compat_str.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/dct64.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/equalizer.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/feature.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/format.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/frame.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/id3.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/index.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/layer3.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/libmpg123.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/optimize.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/parse.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/readers.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/synth.c \
+	$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123/tabinit.c \
+	$(XASH)/3rdparty/mpg123/stub.c
+
+MULTIEMU_SRCS := $(wildcard $(XASH)/3rdparty/MultiEmulator/src/*.c)
+
+ENGINE_SOUNDLIB_EXCL := \
+	$(XASH)/engine/client/soundlib/ogg_filestream.c \
+	$(XASH)/engine/client/soundlib/snd_ogg_opus.c \
+	$(XASH)/engine/client/soundlib/snd_ogg_vorbis.c
+
+ENGINE_SRCS := \
+	$(wildcard $(XASH)/engine/common/*.c) \
+	$(wildcard $(XASH)/engine/common/imagelib/*.c) \
+	$(wildcard $(XASH)/engine/common/soundlib/*.c) \
+	$(wildcard $(XASH)/engine/common/http/*.c) \
+	$(wildcard $(XASH)/engine/server/*.c) \
+	$(wildcard $(XASH)/engine/client/*.c) \
+	$(wildcard $(XASH)/engine/client/dll_int/*.c) \
+	$(wildcard $(XASH)/engine/client/input/*.c) \
+	$(wildcard $(XASH)/engine/client/parse/*.c) \
+	$(wildcard $(XASH)/engine/client/sound/*.c) \
+	$(filter-out $(ENGINE_SOUNDLIB_EXCL),$(wildcard $(XASH)/engine/client/soundlib/*.c)) \
+	$(wildcard $(XASH)/engine/client/vgui/*.c) \
+	$(XASH)/engine/client/avi/avi_ffmpeg.c \
+	$(wildcard $(XASH)/engine/platform/gamecube/*.c) \
+	$(XASH)/engine/platform/posix/sys_posix.c \
+	$(XASH)/engine/platform/posix/con_posix.c \
+	$(XASH)/engine/platform/posix/id_posix.c \
+	$(XASH)/engine/platform/misc/lib_static.c
+
+SDK_INC := \
+	-I$(XASH)/3rdparty/library_suffix/include \
+	-I$(XASH)/public \
+	-I$(XASH)/common \
+	-I$(XASH)/pm_shared \
+	-I$(XASH)/engine
+
+ENGINE_INC := \
+	-I$(BUILD) \
+	-I$(XASH)/engine \
+	-I$(XASH)/engine/common \
+	-I$(XASH)/engine/common/imagelib \
+	-I$(XASH)/engine/common/soundlib \
+	-I$(XASH)/engine/server \
+	-I$(XASH)/engine/client \
+	-I$(XASH)/engine/client/vgui \
+	-I$(XASH)/engine/platform \
+	-I$(XASH)/filesystem \
+	-I$(XASH)/3rdparty/miniz \
+	-I$(XASH)/3rdparty/bzip2/bzip2 \
+	-I$(GENINC)/bzip2 \
+	-I$(XASH)/3rdparty/mpg123/mpg123/src/include \
+	-I$(XASH)/3rdparty/MultiEmulator/include \
+	$(SDK_INC)
+
+# ---------------------------------------------------------------------------
+# Module 1: filesystem_stdio
+# ---------------------------------------------------------------------------
+FS_SRCS_C   := $(filter-out $(XASH)/filesystem/android.c,$(wildcard $(XASH)/filesystem/*.c))
+FS_SRCS_CPP := $(wildcard $(XASH)/filesystem/*.cpp)
+FS_INC      := -I$(XASH)/filesystem $(SDK_INC) -I$(XASH)/3rdparty/miniz
+
+# ---------------------------------------------------------------------------
+# Module 2: ref_soft
+# ---------------------------------------------------------------------------
+REF_SOFT_SRCS := $(wildcard $(XASH)/ref/soft/*.c) $(wildcard $(XASH)/ref/common/*.c)
+REF_SOFT_INC  := -I$(XASH)/ref/soft -I$(XASH)/ref/common -I$(XASH)/engine -I$(XASH)/engine/common -I$(XASH)/engine/common/imagelib -I$(XASH)/filesystem $(SDK_INC)
+
+# ---------------------------------------------------------------------------
+# Module 3: menu (mainui)
+# ---------------------------------------------------------------------------
+MAINUI := $(XASH)/3rdparty/mainui
+MENU_SRCS := \
+	$(wildcard $(MAINUI)/*.cpp) \
+	$(wildcard $(MAINUI)/miniutl/*.cpp) \
+	$(wildcard $(MAINUI)/font/*.cpp) \
+	$(wildcard $(MAINUI)/menus/*.cpp) \
+	$(wildcard $(MAINUI)/menus/dynamic/*.cpp) \
+	$(wildcard $(MAINUI)/model/*.cpp) \
+	$(wildcard $(MAINUI)/controls/*.cpp)
+MENU_INC := \
+	-I$(MAINUI) \
+	-I$(MAINUI)/miniutl \
+	-I$(MAINUI)/font \
+	-I$(MAINUI)/controls \
+	-I$(MAINUI)/menus \
+	-I$(MAINUI)/model \
+	-I$(MAINUI)/sdk_includes/common \
+	-I$(MAINUI)/sdk_includes/engine \
+	-I$(MAINUI)/sdk_includes/public \
+	-I$(MAINUI)/sdk_includes/pm_shared
+MENU_DEFS := -DMAINUI_USE_CUSTOM_FONT_RENDER=1 -DMAINUI_USE_STB=1 -DSTDINT_H="<cstdint>"
+
+# ---------------------------------------------------------------------------
+# Module 4: client (hlsdk-portable/cl_dll + freevgui + shared weapons)
+# ---------------------------------------------------------------------------
+CL_WEAPONS := \
+	$(HLSDK)/dlls/crossbow.cpp \
+	$(HLSDK)/dlls/crowbar.cpp \
+	$(HLSDK)/dlls/egon.cpp \
+	$(HLSDK)/dlls/gauss.cpp \
+	$(HLSDK)/dlls/glock.cpp \
+	$(HLSDK)/dlls/handgrenade.cpp \
+	$(HLSDK)/dlls/hornetgun.cpp \
+	$(HLSDK)/dlls/mp5.cpp \
+	$(HLSDK)/dlls/python.cpp \
+	$(HLSDK)/dlls/rpg.cpp \
+	$(HLSDK)/dlls/satchel.cpp \
+	$(HLSDK)/dlls/shotgun.cpp \
+	$(HLSDK)/dlls/squeakgrenade.cpp \
+	$(HLSDK)/dlls/tripmine.cpp
+
+CL_GAMESHARED_EXCL := \
+	$(HLSDK)/game_shared/voice_vgui_tweakdlg.cpp \
+	$(HLSDK)/game_shared/voice_gamemgr.cpp \
+	$(HLSDK)/game_shared/voice_status.cpp
+
+CL_SRCS_CPP := \
+	$(filter-out $(HLSDK)/cl_dll/GameStudioModelRenderer_Sample.cpp,$(wildcard $(HLSDK)/cl_dll/*.cpp) $(wildcard $(HLSDK)/cl_dll/hl/*.cpp)) \
+	$(filter-out $(CL_GAMESHARED_EXCL),$(wildcard $(HLSDK)/game_shared/*.cpp)) \
+	$(CL_WEAPONS) \
+	$(wildcard $(HLSDK)/freevgui/*.cpp) \
+	$(wildcard $(HLSDK)/freevgui/controls/*.cpp) \
+	$(wildcard $(HLSDK)/freevgui/platform/common/*.cpp) \
+	$(wildcard $(HLSDK)/freevgui/platform/posix/*.cpp) \
+	$(wildcard $(HLSDK)/freevgui/platform/xash3d-fwgs/*.cpp)
+
+CL_SRCS_C := \
+	$(wildcard $(HLSDK)/pm_shared/*.c) \
+	$(HLSDK)/public/safe_snprintf.c \
+	$(HLSDK)/game_shared/vcs_info.c
+
+HLSDK_DEFS := -Dstricmp=strcasecmp -Dstrnicmp=strncasecmp -D_snprintf=snprintf -D_vsnprintf=vsnprintf -include strings.h
+
+CL_INC := \
+	-I$(HLSDK)/cl_dll \
+	-I$(HLSDK)/dlls \
+	-I$(HLSDK)/common \
+	-I$(HLSDK)/engine \
+	-I$(HLSDK)/pm_shared \
+	-I$(HLSDK)/game_shared \
+	-I$(HLSDK)/public \
+	-I$(HLSDK)/utils/vgui/include
+
+FREEVGUI_INC := \
+	-I$(HLSDK)/freevgui \
+	-I$(HLSDK)/engine \
+	-I$(XASH)/engine \
+	-I$(XASH)/common \
+	-I$(XASH)/public \
+	-I$(XASH)/3rdparty/library_suffix/include
+
+# ---------------------------------------------------------------------------
+# Module 5: server (hlsdk-portable/dlls + pm_shared)
+# ---------------------------------------------------------------------------
+SV_EXCL := \
+	$(HLSDK)/dlls/mpstubb.cpp \
+	$(HLSDK)/dlls/stats.cpp \
+	$(HLSDK)/dlls/Wxdebug.cpp
+
+SV_SRCS_CPP := \
+	$(filter-out $(SV_EXCL),$(wildcard $(HLSDK)/dlls/*.cpp)) \
+	$(HLSDK)/game_shared/voice_gamemgr.cpp
+
+SV_SRCS_C := \
+	$(wildcard $(HLSDK)/pm_shared/*.c) \
+	$(HLSDK)/public/safe_snprintf.c \
+	$(HLSDK)/game_shared/vcs_info.c
+
+SV_INC := \
+	-I$(HLSDK)/dlls \
+	-I$(HLSDK)/common \
+	-I$(HLSDK)/engine \
+	-I$(HLSDK)/pm_shared \
+	-I$(HLSDK)/game_shared \
+	-I$(HLSDK)/public
+
+# ---------------------------------------------------------------------------
+# Object mappings inside build_gc/
+# ---------------------------------------------------------------------------
+PUBLIC_OBJS    := $(patsubst %.c,$(BUILD)/obj/core/%.o,$(PUBLIC_SRCS) $(LIBSUFFIX_SRCS))
+MINIZ_OBJS     := $(patsubst %.c,$(BUILD)/obj/core/%.o,$(MINIZ_SRCS))
+BZIP2_OBJS     := $(patsubst %.c,$(BUILD)/obj/core/%.o,$(BZIP2_SRCS))
+MPG123_OBJS    := $(patsubst %.c,$(BUILD)/obj/core/%.o,$(MPG123_SRCS))
+MULTIEMU_OBJS  := $(patsubst %.c,$(BUILD)/obj/core/%.o,$(MULTIEMU_SRCS))
+ENGINE_OBJS    := $(patsubst %.c,$(BUILD)/obj/core/%.o,$(ENGINE_SRCS))
+
+CORE_OBJS      := $(PUBLIC_OBJS) $(MINIZ_OBJS) $(BZIP2_OBJS) $(MPG123_OBJS) $(MULTIEMU_OBJS) $(ENGINE_OBJS)
+
+FS_OBJS        := $(patsubst %.c,$(BUILD)/obj/fs/%.o,$(FS_SRCS_C)) $(patsubst %.cpp,$(BUILD)/obj/fs/%.o,$(FS_SRCS_CPP))
+REF_SOFT_OBJS  := $(patsubst %.c,$(BUILD)/obj/ref/%.o,$(REF_SOFT_SRCS))
+MENU_OBJS      := $(patsubst %.cpp,$(BUILD)/obj/menu/%.o,$(MENU_SRCS))
+CL_OBJS        := $(patsubst %.cpp,$(BUILD)/obj/client/%.o,$(CL_SRCS_CPP)) $(patsubst %.c,$(BUILD)/obj/client/%.o,$(CL_SRCS_C))
+SV_OBJS        := $(patsubst %.cpp,$(BUILD)/obj/server/%.o,$(SV_SRCS_CPP)) $(patsubst %.c,$(BUILD)/obj/server/%.o,$(SV_SRCS_C))
+
+EXP_FS_O       := $(BUILD)/obj/exports_filesystem_stdio.o
+EXP_REF_O      := $(BUILD)/obj/exports_ref_soft.o
+EXP_MENU_O     := $(BUILD)/obj/exports_menu.o
+EXP_CLIENT_O   := $(BUILD)/obj/exports_client.o
+EXP_SERVER_O   := $(BUILD)/obj/exports_server.o
+
+MOD_FS_O       := $(BUILD)/modules/filesystem_stdio_isolated.o
+MOD_REF_O      := $(BUILD)/modules/ref_soft_isolated.o
+MOD_MENU_O     := $(BUILD)/modules/menu_isolated.o
+MOD_CLIENT_O   := $(BUILD)/modules/client_isolated.o
+MOD_SERVER_O   := $(BUILD)/modules/server_isolated.o
+
+ISOLATED_MODS  := $(MOD_FS_O) $(MOD_REF_O) $(MOD_MENU_O) $(MOD_CLIENT_O) $(MOD_SERVER_O)
+
+LIBPATHS := -L$(LIBOGC)/lib/cube
+LIBS     := -lfat -logc -lm  # dvd: is iso_gamecube.c (libiso9660 leaks per directory read)
+LDFLAGS  := $(MACHDEP) -Wl,-Map,$(BUILD)/xash_gc.map -Wl,--gc-sections
+
+# ref_soft edge emit: NaN projections (bad entity matrices) must be caught by float compares;
+# -ffast-math's -ffinite-math-only would fold those checks away.
+$(BUILD)/obj/ref/$(XASH)/ref/soft/r_rast.o: CFLAGS += -fno-finite-math-only
+# MEM1 heap tracer: make -f Makefile.gamecube GC_MEMTRACE=1 (touch memtrace_gamecube.c when toggling)
+GC_MEMTRACE ?= 0
+$(BUILD)/obj/core/$(XASH)/engine/platform/gamecube/memtrace_gamecube.o: CFLAGS += -DGC_MEMTRACE=$(GC_MEMTRACE)
+# Measurement-only: let the heap grow to 64 MB (needs Dolphin RAMOverride MEM1Size=0x4000000).
+# Never ship this; it exists to size the real 24 MB budget.
+ifeq ($(GC_BIGMEM),1)
+LDFLAGS  += -Wl,--defsym=__Arena1Hi=0x84000000
+endif
+ifeq ($(GC_MEMTRACE),1)
+LDFLAGS  += -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=memalign -Wl,--wrap=free
+endif
+
+.PHONY: all clean exports size
+all: $(TARGET_DOL) $(BUILD)/apploader.bin size
+
+# Disc apploader (scripts_gc/apploader.c): run by the IPL from 0x81200000, it
+# loads boot.dol from the disc. Freestanding, no libogc.
+$(BUILD)/apploader.bin: scripts_gc/apploader.c scripts_gc/apploader.ld
+	@mkdir -p $(BUILD)
+	$(CC) -mogc -mcpu=750 -meabi -mhard-float -O2 -ffreestanding -fno-builtin -nostdlib -Wall -T scripts_gc/apploader.ld -Wl,--gc-sections -o $(BUILD)/apploader.elf scripts_gc/apploader.c -lgcc
+	$(OBJCOPY) -O binary $(BUILD)/apploader.elf $@
+
+exports: $(GEN_EXPORTS_FILES)
+
+size: $(TARGET_ELF)
+	$(SIZE) $(TARGET_ELF)
+
+$(TARGET_DOL): $(TARGET_ELF)
+	@mkdir -p $(@D)
+	$(ELF2DOL) $< $@
+
+$(TARGET_ELF): $(CORE_OBJS) $(ISOLATED_MODS)
+	@mkdir -p $(@D)
+	$(CXX) $(LDFLAGS) $^ $(LIBPATHS) $(LIBS) -o $@
+
+# ---------------------------------------------------------------------------
+# Code generators
+# ---------------------------------------------------------------------------
+$(BZ_VERSION_H) $(MPG123_CFG_H): scripts_gc/gen_3rdparty_cfg.py
+	$(PYTHON) scripts_gc/gen_3rdparty_cfg.py --root $(XASH) --out $(GENINC)
+
+$(GEN_TABLES_H) $(EXP_FS_C) $(EXP_REF_C) $(EXP_MENU_C) $(EXP_CLIENT_C): scripts_gc/gen_exports.py
+	$(PYTHON) scripts_gc/gen_exports.py --dlls-dir $(HLSDK)/dlls --out-dir $(BUILD)
+
+# Re-run gen_exports with nm verification once server objects exist
+$(SERVER_EXP_INC) $(EXP_SERVER_C): $(SV_OBJS) scripts_gc/gen_exports.py
+	$(PYTHON) scripts_gc/gen_exports.py --dlls-dir $(HLSDK)/dlls --out-dir $(BUILD) --nm $(NM) --server-objs $(SV_OBJS)
+
+# ---------------------------------------------------------------------------
+# Partial-link & isolate each of the 5 static modules
+# ---------------------------------------------------------------------------
+$(BUILD)/obj/exports_%.o: $(BUILD)/exports_%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -I$(BUILD) -c $< -o $@
+
+$(MOD_FS_O): $(FS_OBJS) $(EXP_FS_O)
+	@mkdir -p $(@D) $(BUILD)/modules/tmp
+	$(LD) -r $^ -o $(BUILD)/modules/tmp/filesystem_stdio.o
+	$(OBJCOPY) -R .group -G lib_filesystem_stdio_exports $(BUILD)/modules/tmp/filesystem_stdio.o $@
+
+$(MOD_REF_O): $(REF_SOFT_OBJS) $(EXP_REF_O)
+	@mkdir -p $(@D) $(BUILD)/modules/tmp
+	$(LD) -r $^ -o $(BUILD)/modules/tmp/ref_soft.o
+	$(OBJCOPY) -R .group -G lib_ref_soft_exports $(BUILD)/modules/tmp/ref_soft.o $@
+
+$(MOD_MENU_O): $(MENU_OBJS) $(EXP_MENU_O)
+	@mkdir -p $(@D) $(BUILD)/modules/tmp
+	$(LD) -r $^ -o $(BUILD)/modules/tmp/menu.o
+	$(OBJCOPY) -R .group -G lib_menu_exports $(BUILD)/modules/tmp/menu.o $@
+
+$(MOD_CLIENT_O): $(CL_OBJS) $(EXP_CLIENT_O)
+	@mkdir -p $(@D) $(BUILD)/modules/tmp
+	$(LD) -r $^ -o $(BUILD)/modules/tmp/client.o
+	$(OBJCOPY) -R .group -G lib_client_exports $(BUILD)/modules/tmp/client.o $@
+
+$(MOD_SERVER_O): $(SV_OBJS) $(EXP_SERVER_O)
+	@mkdir -p $(@D) $(BUILD)/modules/tmp
+	$(LD) -r $^ -o $(BUILD)/modules/tmp/server.o
+	$(OBJCOPY) -R .group -G lib_server_exports $(BUILD)/modules/tmp/server.o $@
+
+# ---------------------------------------------------------------------------
+# Per-component compilation rules
+# ---------------------------------------------------------------------------
+$(BUILD)/obj/core/$(XASH)/public/%.o: $(XASH)/public/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -MF $(@:.o=.d) $(SDK_INC) -c $< -o $@
+
+$(BUILD)/obj/core/$(XASH)/3rdparty/library_suffix/%.o: $(XASH)/3rdparty/library_suffix/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -MF $(@:.o=.d) $(SDK_INC) -c $< -o $@
+
+$(BUILD)/obj/core/$(XASH)/3rdparty/miniz/%.o: $(XASH)/3rdparty/miniz/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -MF $(@:.o=.d) -Wno-unused-variable -c $< -o $@
+
+$(BUILD)/obj/core/$(XASH)/3rdparty/bzip2/%.o: $(XASH)/3rdparty/bzip2/%.c $(BZ_VERSION_H)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -MF $(@:.o=.d) -DBZ_NO_STDIO=1 -DBZ_UNIX=1 -I$(GENINC)/bzip2 -I$(XASH)/3rdparty/bzip2/bzip2 -c $< -o $@
+
+$(BUILD)/obj/core/$(XASH)/3rdparty/mpg123/%.o: $(XASH)/3rdparty/mpg123/%.c $(MPG123_CFG_H)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -MF $(@:.o=.d) -DOPT_GENERIC -DREAL_IS_FLOAT -I$(GENINC)/mpg123 -I$(XASH)/3rdparty/mpg123/mpg123/src/include -I$(XASH)/3rdparty/mpg123/mpg123/src/libmpg123 -I$(XASH)/3rdparty/library_suffix/include -c $< -o $@
+
+$(BUILD)/obj/core/$(XASH)/3rdparty/MultiEmulator/%.o: $(XASH)/3rdparty/MultiEmulator/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -MF $(@:.o=.d) -I$(XASH)/3rdparty/MultiEmulator/include -I$(XASH)/3rdparty/MultiEmulator/src -c $< -o $@
+
+$(BUILD)/obj/core/$(XASH)/engine/platform/misc/lib_static.o: $(GEN_TABLES_H)
+
+$(BUILD)/obj/core/$(XASH)/engine/%.o: $(XASH)/engine/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -MF $(@:.o=.d) -DENGINE_DLL=1 $(ENGINE_INC) -c $< -o $@
+
+$(BUILD)/obj/fs/%.o: %.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -MF $(@:.o=.d) $(FS_INC) -c $< -o $@
+
+$(BUILD)/obj/fs/%.o: %.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -MMD -MP -MF $(@:.o=.d) $(FS_INC) -c $< -o $@
+
+$(BUILD)/obj/ref/%.o: %.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -MF $(@:.o=.d) -DREF_DLL=1 $(REF_SOFT_INC) -c $< -o $@
+
+$(BUILD)/obj/menu/%.o: %.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -MMD -MP -MF $(@:.o=.d) $(MENU_DEFS) $(MENU_INC) -c $< -o $@
+
+$(BUILD)/obj/client/$(HLSDK)/freevgui/%.o: $(HLSDK)/freevgui/%.cpp
+	@mkdir -p $(@D)
+	@echo "  CXX [freevgui] $<"
+	@$(CXX) $(filter-out -fno-rtti,$(CXXFLAGS)) -MMD -MP -MF $(@:.o=.d) -DCLIENT_DLL=1 -DINTERNAL_VGUI_SUPPORT=1 $(FREEVGUI_INC) -c $< -o $@
+
+$(BUILD)/obj/client/%.o: %.cpp
+	@mkdir -p $(@D)
+	@echo "  CXX [client] $<"
+	@$(CXX) $(CXXFLAGS) -MMD -MP -MF $(@:.o=.d) -DCLIENT_DLL=1 -DINTERNAL_VGUI_SUPPORT=1 $(HLSDK_DEFS) $(CL_INC) -c $< -o $@
+
+$(BUILD)/obj/client/%.o: %.c
+	@mkdir -p $(@D)
+	@echo "  CC  [client] $<"
+	@$(CC) $(CFLAGS) -MMD -MP -MF $(@:.o=.d) -DCLIENT_DLL=1 -DINTERNAL_VGUI_SUPPORT=1 $(HLSDK_DEFS) $(CL_INC) -c $< -o $@
+
+$(BUILD)/obj/server/%.o: %.cpp
+	@mkdir -p $(@D)
+	@echo "  CXX [server] $<"
+	@$(CXX) $(CXXFLAGS) -MMD -MP -MF $(@:.o=.d) $(HLSDK_DEFS) $(SV_INC) -c $< -o $@
+
+$(BUILD)/obj/server/%.o: %.c
+	@mkdir -p $(@D)
+	@echo "  CC  [server] $<"
+	@$(CC) $(CFLAGS) -MMD -MP -MF $(@:.o=.d) $(HLSDK_DEFS) $(SV_INC) -c $< -o $@
+
+clean:
+	rm -rf $(BUILD)/obj $(BUILD)/modules $(BUILD)/gen_inc $(GEN_EXPORTS_FILES) $(TARGET_ELF) $(TARGET_DOL) $(BUILD)/xash_gc.map
+
+-include $(shell find $(BUILD)/obj -name '*.d' 2>/dev/null)

@@ -1,0 +1,4 @@
+*.bat text eol=crlf
+*.txt text
+*.dol binary
+*.bin binary
